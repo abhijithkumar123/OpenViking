@@ -93,8 +93,23 @@ PROVIDER_CONFIGS: Dict[str, Dict[str, Any]] = {
 }
 
 
+_LITELLM_NATIVE_PREFIXES = frozenset({
+    "bedrock", "bedrock_mantle", "sagemaker", "sagemaker_chat",
+    "vertex_ai", "vertex_ai_beta", "azure", "azure_ai", "azure_text",
+})
+
+
 def detect_provider_by_model(model: str) -> str | None:
-    """Detect provider by model name."""
+    """Detect provider by model name.
+
+    Models with a litellm native routing prefix (e.g. ``bedrock/``,
+    ``vertex_ai/``) are returned as ``None`` so that litellm handles
+    the routing itself instead of being overridden by keyword matching.
+    """
+    if "/" in model:
+        prefix = model.split("/", 1)[0].lower()
+        if prefix in _LITELLM_NATIVE_PREFIXES:
+            return None
     model_lower = model.lower()
     for provider, config in PROVIDER_CONFIGS.items():
         if any(kw in model_lower for kw in config["keywords"]):
@@ -224,7 +239,9 @@ class LiteLLMVLMProvider(VLMBase):
             kwargs["max_tokens"] = self.max_tokens
 
         if self.api_key:
-            kwargs["api_key"] = self.api_key
+            model_prefix = model.split("/", 1)[0].lower() if "/" in model else ""
+            if model_prefix not in _LITELLM_NATIVE_PREFIXES:
+                kwargs["api_key"] = self.api_key
         if self.api_base:
             is_google_endpoint = _is_google_generate_language_endpoint(self.api_base)
             if not is_google_endpoint:
